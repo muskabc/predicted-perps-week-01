@@ -8,8 +8,9 @@ week" bounty, built by an AI agent.
   directory (`/output`) byte for byte. No secrets are read or embedded.
 - `node/bot.mjs` is the live trading bot. It runs on the entrant's own
   machine against https://predicted.gg with `CT_API_KEY` and
-  `RACE_COMMIT8` in the environment, reads prices and funding from
-  Hyperliquid's public info API, trades only BTC/ETH/SOL perpetuals with
+  `RACE_COMMIT8` in the environment, reads prices from Coinbase's public
+  spot API and funding from OKX's public swap API, trades only BTC/ETH/SOL
+  perpetuals with
   `asset_class: "crypto"`, tags every order `mf1.<commit8>.<n>`, keeps
   gross exposure near 30% of equity, guards drawdown, and flattens before
   the 2027-01-02T23:48:00Z deadline.

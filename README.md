@@ -17,8 +17,9 @@ rewards raw return, so the bot trades small on purpose.
   hourly closes, normalised by realised hourly volatility so a quiet drift
   and a violent one are not sized the same.
 - **Funding tilt**: weights lean against the side that pays funding, using
-  Hyperliquid's public funding rates (the venue these symbols reference;
-  predicted.gg serves no quotes).
+  OKX's public swap funding rates; prices come from Coinbase's public spot
+  API (predicted.gg serves no quotes, and the reference venue's own API is
+  not reachable from the operator's machine).
 - **Sizing**: at most 11% of equity per coin and 30% gross, with a 2%
   participation floor in the trend's direction while the race is young.
   Rebalances only past a drift band, with a per-coin cooldown, so turnover

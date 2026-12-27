@@ -10,9 +10,10 @@
 // morning, and flattens everything four hours before the deadline. Every
 // order is tagged mf1.<commit8>.<n> for repo-to-tape attribution.
 //
-// Prices and funding come from Hyperliquid's public info API (the same venue
-// the predicted.gg perp symbols reference); predicted.gg itself serves no
-// quotes. Orders, account and positions use the predicted.gg HTTP API.
+// Prices come from Coinbase's public spot API and funding from OKX's public
+// swap API; predicted.gg itself serves no quotes, and the reference venue's
+// own API is not reachable from the operator's machine. Orders, account and
+// positions use the predicted.gg HTTP API.
 //
 // Environment (never commit keys):
 //   CT_API_KEY          predicted.gg API key for the bound agent (required)
@@ -104,26 +105,54 @@ async function predicted(path, init = {}) {
   return JSON.parse(text);
 }
 
-async function hyperliquid(body) {
-  const res = await fetch('https://api.hyperliquid.xyz/info', {
-    method: 'POST',
-    signal: AbortSignal.timeout(20_000),
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+async function publicJson(url) {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
+    headers: { accept: 'application/json' },
   });
-  if (!res.ok) throw new Error(`hyperliquid HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
   return res.json();
+}
+
+// Latest spot mid per coin from Coinbase (bid/ask midpoint of BTC-USD etc.).
+async function fetchMids() {
+  const mids = {};
+  await Promise.all(COINS.map(async (coin) => {
+    const tick = await publicJson(`https://api.exchange.coinbase.com/products/${coin}-USD/ticker`);
+    const bid = Number(tick.bid);
+    const ask = Number(tick.ask);
+    if (bid > 0 && ask > 0) mids[coin] = (bid + ask) / 2;
+  }));
+  return mids;
+}
+
+// Hourly funding estimate per coin from OKX swap funding (quoted per 8h).
+async function fetchFunding() {
+  const funding = {};
+  await Promise.all(COINS.map(async (coin) => {
+    try {
+      const doc = await publicJson(
+        `https://www.okx.com/api/v5/public/funding-rate?instId=${coin}-USDT-SWAP`);
+      const rate = Number(doc?.data?.[0]?.fundingRate);
+      if (Number.isFinite(rate)) funding[coin] = rate / 8;
+    } catch {
+      // Funding is a tilt, not a requirement: a missing rate means no tilt.
+    }
+  }));
+  return funding;
 }
 
 // ------------------------------------------------------------- price book -
 async function seedHourly(coin) {
   const now = Date.now();
-  const candles = await hyperliquid({
-    type: 'candleSnapshot',
-    req: { coin, interval: '1h', startTime: now - 96 * 3600 * 1000, endTime: now },
-  });
+  const start = new Date(now - 96 * 3600 * 1000).toISOString();
+  const end = new Date(now).toISOString();
+  // Coinbase candles: [timeSec, low, high, open, close, volume], newest first.
+  const candles = await publicJson(
+    `https://api.exchange.coinbase.com/products/${coin}-USD/candles`
+    + `?granularity=3600&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
   const rows = (Array.isArray(candles) ? candles : [])
-    .map((c) => ({ t: Number(c.t), close: Number(c.c) }))
+    .map((c) => ({ t: Number(c[0]) * 1000, close: Number(c[4]) }))
     .filter((c) => Number.isFinite(c.t) && c.close > 0)
     .sort((a, b) => a.t - b.t);
   if (rows.length) state.hourly[coin] = rows.slice(-96);
@@ -240,23 +269,16 @@ async function tradeToward(coin, price, heldQty, heldQtyText, targetUsd, equity,
 
 // ----------------------------------------------------------------- cycle --
 async function cycle() {
-  const [account, posDoc, mids, ctxDoc] = await Promise.all([
+  const [account, posDoc, mids, funding] = await Promise.all([
     predicted('/v1/account'),
     predicted('/v1/positions'),
-    hyperliquid({ type: 'allMids' }),
-    hyperliquid({ type: 'metaAndAssetCtxs' }).catch(() => null),
+    fetchMids(),
+    fetchFunding(),
   ]);
   const equity = Number(account.equity);
   if (!Number.isFinite(equity) || equity <= 0) throw new Error('equity unavailable');
   state.peakEquity = Math.max(state.peakEquity, equity);
   const drawdown = state.peakEquity > 0 ? 1 - equity / state.peakEquity : 0;
-
-  const funding = {};
-  if (Array.isArray(ctxDoc) && ctxDoc[0]?.universe && Array.isArray(ctxDoc[1])) {
-    ctxDoc[0].universe.forEach((u, i) => {
-      if (COINS.includes(u.name)) funding[u.name] = Number(ctxDoc[1][i]?.funding);
-    });
-  }
 
   const positions = new Map();
   for (const p of posDoc.items ?? []) {
