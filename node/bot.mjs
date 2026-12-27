@@ -78,6 +78,7 @@ function loadState() {
     pausedUntil: 0,
     lastTradeAt: {},
     refuseUntil: {},
+    qtyDecimals: { BTC: 5, ETH: 4, SOL: 2 }, // venue qty increments, adapted on refusal
     hourly: {}, // coin -> [{t, close}] oldest first, capped
     loggedPositionShape: false,
   };
@@ -223,13 +224,19 @@ async function placeOrder(order) {
   });
   state.accepted += 1;
   const status = accepted.order?.status ?? 'accepted';
-  if (String(status).toLowerCase().includes('fill')) state.fills += 1;
+  if (Number(accepted.order?.filled_qty ?? 0) > 0
+    || String(status).toLowerCase().includes('fill')) state.fills += 1;
   log(`order ${order.side} ${order.symbol} ${order.notional ? '$' + order.notional : order.qty}`
     + ` id=${clientOrderId} status=${status}`);
   return accepted;
 }
 
-const qtyText = (qty) => (Math.floor(Math.abs(qty) * 1e6) / 1e6).toFixed(6);
+// Quantity text floored to the venue's increment for that coin.
+function qtyText(coin, qty) {
+  const decimals = state.qtyDecimals?.[coin] ?? 4;
+  const scale = 10 ** decimals;
+  return (Math.floor(Math.abs(qty) * scale) / scale).toFixed(decimals);
+}
 
 // Move one coin toward its target notional. Buys are sent by notional, sells
 // by quantity (the venue's convention); a full close sends the exact held
@@ -251,19 +258,29 @@ async function tradeToward(coin, price, heldQty, heldQtyText, targetUsd, equity,
       if (heldQty > 0) {
         await placeOrder({ symbol, asset_class: 'crypto', side: 'sell', type: 'market', qty: heldQtyText, time_in_force: 'gtc' });
       } else {
-        await placeOrder({ symbol, asset_class: 'crypto', side: 'buy', type: 'market', qty: qtyText(heldQty), time_in_force: 'gtc' });
+        await placeOrder({ symbol, asset_class: 'crypto', side: 'buy', type: 'market', qty: qtyText(coin, heldQty), time_in_force: 'gtc' });
       }
     } else if (capped > 0) {
       await placeOrder({ symbol, asset_class: 'crypto', side: 'buy', type: 'market', notional: capped.toFixed(2), time_in_force: 'gtc' });
     } else if (capped < 0) {
-      await placeOrder({ symbol, asset_class: 'crypto', side: 'sell', type: 'market', qty: qtyText(capped / price), time_in_force: 'gtc' });
+      await placeOrder({ symbol, asset_class: 'crypto', side: 'sell', type: 'market', qty: qtyText(coin, capped / price), time_in_force: 'gtc' });
     } else {
       return;
     }
     state.lastTradeAt[coin] = Date.now();
   } catch (err) {
     log(`${symbol} order refused: ${err.message}`);
-    state.refuseUntil[coin] = Date.now() + 10 * 60 * 1000;
+    // Learn the venue's qty increment from the refusal and retry next cycle
+    // with aligned quantities instead of backing off.
+    const increment = /"increment":"([0-9.]+)"/.exec(err.message)?.[1];
+    if (increment) {
+      state.qtyDecimals = state.qtyDecimals ?? {};
+      state.qtyDecimals[coin] = Math.max(0, Math.round(-Math.log10(Number(increment))));
+      state.refuseUntil[coin] = 0;
+      log(`${symbol} qty increment learned: ${increment}`);
+    } else {
+      state.refuseUntil[coin] = Date.now() + 10 * 60 * 1000;
+    }
   }
 }
 
