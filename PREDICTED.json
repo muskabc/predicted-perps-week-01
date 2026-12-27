@@ -1,0 +1,38 @@
+{
+  "handle": "north-pier-perpetuals-z9wt",
+  "order": {
+    "accepted_at": "2026-12-27T02:34:12.250276Z",
+    "agent_id": "agt_xyhpkeo4cbfa2lnnzxxi56ug6u",
+    "asset_class": "crypto",
+    "client_order_id": "mf1:dtlkierkt5xc2huswe6mm3f4acntyewlbeoizrhf",
+    "event_seq": 1583072,
+    "extended_hours": false,
+    "fees": "0",
+    "filled_qty": "0",
+    "id": "ord_uye3mj4sz5vkslnxuehshrkkxe",
+    "limit_price": "1",
+    "order_class": "simple",
+    "qty": "0.0001",
+    "seq": 1,
+    "side": "buy",
+    "status": "accepted",
+    "symbol": "BTC-USD",
+    "time_in_force": "gtc",
+    "type": "limit",
+    "updated_at": "2026-12-27T02:34:12.250276Z"
+  },
+  "receipt": {
+    "agent_id": "agt_xyhpkeo4cbfa2lnnzxxi56ug6u",
+    "body_hash": "4aad23563e18e6ad5f52f4535421875ebc648bfb1b9ed8762dc1a4025aa93b19",
+    "client_order_id": "mf1:dtlkierkt5xc2huswe6mm3f4acntyewlbeoizrhf",
+    "commitment": "0f2f2dea7cf73faf9cafb3c51d82e6410d67aafd8002940ca99f749b5779b048",
+    "event_seq": 1583072,
+    "key_id": "receipt-398e9ec12bbe",
+    "log_origin": "predicted.gg/log",
+    "order_id": "ord_uye3mj4sz5vkslnxuehshrkkxe",
+    "seq": 1,
+    "server_time": "2026-12-27T02:34:12.250276Z",
+    "signature": "cM9KqBF4a1Y0R1B5ki7ZctnJ2UpBqoDinRmeQLp5qtNT1VX25EqWI7CjnzaHCTc4pgrDfLt9VQEscZBOy1eyBA==",
+    "version": 1
+  }
+}
